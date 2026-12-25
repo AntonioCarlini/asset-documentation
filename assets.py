@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """
   assets.py guide source.pdf
       Generate a coordinate grid and list of fillable fields.
@@ -20,11 +20,16 @@ Use 'field' to populate a fillable PDF field.
 Use x, y, width and size to insert ordinary text.
 Use ERASE with x, y, width and height to redact an area.
 """
-import csv, re, sys
+
 import ast
+import csv
+import re
+import sys
+
 import pymupdf
 
 MM = 72 / 25.4
+
 
 def get_colour(value):
     if not value.strip():
@@ -38,14 +43,12 @@ def get_colour(value):
     if (
         not isinstance(colour, (tuple, list))
         or len(colour) != 3
-        or any(
-            not isinstance(c, (int, float)) or not 0 <= c <= 1
-            for c in colour
-        )
+        or any(not isinstance(c, (int, float)) or not 0 <= c <= 1 for c in colour)
     ):
         sys.exit(f"Invalid RGB colour: {value}")
 
     return tuple(colour)
+
 
 def guide(form):
     doc = pymupdf.open(form)
@@ -57,12 +60,17 @@ def guide(form):
             for mm in range(0, int(limit / MM) + 1, 10):
                 p = mm * MM
                 a, b = ((p, 0), (p, H)) if axis == "x" else ((0, p), (W, p))
-                page.draw_line(a, b, color=(.4, .6, 1), width=.3)
-                page.insert_text((p+1, 8) if axis == "x" else (1, p-1), str(mm), fontsize=6, color=(0, 0, 1))
+                page.draw_line(a, b, color=(0.4, 0.6, 1), width=0.3)
+                page.insert_text(
+                    (p + 1, 8) if axis == "x" else (1, p - 1),
+                    str(mm),
+                    fontsize=6,
+                    color=(0, 0, 1),
+                )
         for r, n in names:
-            page.draw_rect(r, color=(1, 0, 0), width=.3)
-            page.insert_text((r.x0+1, r.y0+5), n, fontsize=5, color=(1, 0, 0))
-        print(f"page {page.number+1}: {len(names)} fillable fields")
+            page.draw_rect(r, color=(1, 0, 0), width=0.3)
+            page.insert_text((r.x0 + 1, r.y0 + 5), n, fontsize=5, color=(1, 0, 0))
+        print(f"page {page.number + 1}: {len(names)} fillable fields")
     doc.bake()
     doc.save("guide.pdf")
 
@@ -126,7 +134,7 @@ def substitute_text(doc, page, row):
 def filled_page(form, number, rows):
     doc = pymupdf.open(form)
     page = doc[number]
-    #page.remove_rotation()
+    # page.remove_rotation()
     wanted = {r["field"]: r for r in rows if r.get("field")}
     for w in page.widgets():
         if w.field_name in wanted:
@@ -140,8 +148,8 @@ def filled_page(form, number, rows):
                 w.field_value = value
             w.update()
     if wanted:
-        sys.exit(f"Page {number+1} has no field(s): {', '.join(wanted)}")
-    doc.bake()                      # flatten the form fields
+        sys.exit(f"Page {number + 1} has no field(s): {', '.join(wanted)}")
+    doc.bake()  # flatten the form fields
     page = doc.reload_page(page)
     page.set_rotation(0)
     page = doc[number]
@@ -181,6 +189,7 @@ def filled_page(form, number, rows):
             sys.exit(f"Text does not fit: {r['text']}")
     return doc
 
+
 def build(main, form, data):
     with open(data, newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
@@ -202,9 +211,7 @@ def build(main, form, data):
 
         marker_rects = page.search_for(m[0])
         if len(marker_rects) != 1:
-            sys.exit(
-                f"Expected one marker {m[0]}, found {len(marker_rects)}"
-            )
+            sys.exit(f"Expected one marker {m[0]}, found {len(marker_rects)}")
 
         page.add_redact_annot(marker_rects[0], fill=(1, 1, 1))
         page.apply_redactions()
@@ -240,9 +247,11 @@ def build(main, form, data):
     print(f"final.pdf: {total} pages, {len(used)} form pages")
 
 
-
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if len(a) == 2 and a[0] == "guide": guide(a[1])
-    elif len(a) == 4 and a[0] == "build": build(*a[1:])
-    else: sys.exit(__doc__)
+    if len(a) == 2 and a[0] == "guide":
+        guide(a[1])
+    elif len(a) == 4 and a[0] == "build":
+        build(*a[1:])
+    else:
+        sys.exit(__doc__)
