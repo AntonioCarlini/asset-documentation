@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""
+  assets.py guide source.pdf
+      Generate a coordinate grid and list of fillable fields.
+
+  assets.py build output.pdf source.pdf data.csv
+      Replace marked pages in output.pdf with edited pages from source.pdf.
+
+In Writer, use a marker such as [[PDF:3]] to insert page 3 of source.pdf.
+For multiple instances of the same source page, use distinct suffixes:
+[[PDF:3a]], [[PDF:3b]], [[PDF:3c]].
+
+CSV columns:
+    sheet,field,x,y,width,size,text,height
+
+Coordinates are in millimetres from the top-left of the displayed
+landscape page.
+
+Use 'field' to populate a fillable PDF field.
+Use x, y, width and size to insert ordinary text.
+Use ERASE with x, y, width and height to redact an area.
+"""
+import csv, re, sys
+import pymupdf
+
+MM = 72 / 25.4
+
+def guide(form):
+    doc = pymupdf.open(form)
+    for page in doc:
+        page.remove_rotation()
+        names = [(w.rect, w.field_name) for w in page.widgets()]
+        W, H = page.rect.width, page.rect.height
+        for axis, limit in (("x", W), ("y", H)):
+            for mm in range(0, int(limit / MM) + 1, 10):
+                p = mm * MM
+                a, b = ((p, 0), (p, H)) if axis == "x" else ((0, p), (W, p))
+                page.draw_line(a, b, color=(.4, .6, 1), width=.3)
+                page.insert_text((p+1, 8) if axis == "x" else (1, p-1), str(mm), fontsize=6, color=(0, 0, 1))
+        for r, n in names:
+            page.draw_rect(r, color=(1, 0, 0), width=.3)
+            page.insert_text((r.x0+1, r.y0+5), n, fontsize=5, color=(1, 0, 0))
+        print(f"page {page.number+1}: {len(names)} fillable fields")
+    doc.bake()
+    doc.save("guide.pdf")
+
+def filled_page(form, number, rows):
+    doc = pymupdf.open(form)
+    page = doc[number]
+    #page.remove_rotation()
+    wanted = {r["field"]: r for r in rows if r.get("field")}
+    for w in page.widgets():
+        if w.field_name in wanted:
+            row = wanted.pop(w.field_name)
+            value = row["text"]
+            if row.get("size"):
+                w.text_fontsize = float(row["size"])
+            if w.field_type == pymupdf.PDF_WIDGET_TYPE_CHECKBOX:
+                w.field_value = bool(value)
+            else:
+                w.field_value = value
+            w.update()
+    if wanted:
+        sys.exit(f"Page {number+1} has no field(s): {', '.join(wanted)}")
+    doc.bake()                      # flatten the form fields
+    page = doc.reload_page(page)
+    page.set_rotation(0)
+    print("rect:", page.rect)
+    print("mediabox:", page.mediabox)
+    print("rotation:", page.rotation)
+    print("rect:", page.rect)
+    print("mediabox:", page.mediabox)
+    print("rotation:", page.rotation)
+    print("widgets:", list(page.widgets() or []))
+    page = doc[number]
+
+    erase = [r for r in rows if not r.get("field") and r["text"] == "ERASE"]
+    for r in erase:
+        x = float(r["x"]) * MM
+        y = float(r["y"]) * MM
+        width = float(r["width"]) * MM
+        height = float(r["height"]) * MM
+
+        # Convert landscape coordinates to the portrait source page.
+        rect = pymupdf.Rect(
+            y,
+            page.rect.height - x - width,
+            y + height,
+            page.rect.height - x,
+        )
+
+        page.add_redact_annot(rect, fill=(1, 0.5, 0))
+    if erase:
+        page.apply_redactions()
+        page = doc.reload_page(page)
+    for r in rows:
+        if r.get("field") or r in erase:
+            continue
+        x, y = float(r["x"]) * MM, float(r["y"]) * MM
+        width = float(r.get("width") or 60) * MM
+        size = float(r.get("size") or 9)
+        box = pymupdf.Rect(x, y, x + width, page.rect.height)
+        if page.insert_textbox(box, r["text"], fontsize=size, fontname="helv") < 0:
+            sys.exit(f"Text does not fit: {r['text']}")
+    doc.save("filled-test.pdf") # TODO
+    return doc
+
+def build(main, form, data):
+    with open(data, newline="", encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+
+    out = pymupdf.open(main)
+    used = set()
+
+    for page in out:
+        m = re.search(r"\[\[PDF:(\d+)([a-z]?)\]\]", page.get_text())
+        if not m:
+            continue
+
+        sheet = m[1] + m[2]
+        src = filled_page(
+            form,
+            int(m[1]) - 1,
+            [r for r in rows if r["sheet"] == sheet],
+        )
+
+        for rect in page.search_for(m[0]):
+            page.add_redact_annot(rect)
+
+        page.apply_redactions()
+        page.draw_rect(page.rect, color=None, fill=(1, 1, 1))
+
+        page.show_pdf_page(
+            page.rect,
+            src,
+            int(m[1]) - 1,
+            rotate=270,
+        )
+        used.add(sheet)
+
+    missing = {r["sheet"] for r in rows} - used
+    if missing:
+        sys.exit(
+            f"CSV has data for sheets with no marker: {', '.join(sorted(missing))}"
+        )
+
+    end = out.new_page(width=595, height=842)
+    end.insert_textbox(
+        pymupdf.Rect(0, 400, 595, 450),
+        "THIS IS THE END",
+        fontsize=24,
+        align=1,
+    )
+
+    total = out.page_count
+
+    for n, page in enumerate(out, 1):
+        label = f"{n}/{total}"
+        w = pymupdf.get_text_length(label, fontname="tiro", fontsize=10)
+        x = (page.rect.width - w) / 2
+        y = page.rect.height - 12
+
+        page.draw_rect(
+            (x - 3, y - 10, x + w + 3, y + 3),
+            color=None,
+            fill=(1, 1, 1),
+        )
+        page.insert_text((x, y), label, fontsize=10, fontname="tiro")
+
+    out.save("final.pdf", garbage=3, deflate=True)
+    print(f"final.pdf: {total} pages, {len(used)} form pages")
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if len(a) == 2 and a[0] == "guide": guide(a[1])
+    elif len(a) == 4 and a[0] == "build": build(*a[1:])
+    else: sys.exit(__doc__)
