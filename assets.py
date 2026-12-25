@@ -21,9 +21,31 @@ Use x, y, width and size to insert ordinary text.
 Use ERASE with x, y, width and height to redact an area.
 """
 import csv, re, sys
+import ast
 import pymupdf
 
 MM = 72 / 25.4
+
+def get_colour(value):
+    if not value.strip():
+        return (1, 1, 1)
+
+    try:
+        colour = ast.literal_eval(value)
+    except (ValueError, SyntaxError):
+        sys.exit(f"Invalid colour: {value}")
+
+    if (
+        not isinstance(colour, (tuple, list))
+        or len(colour) != 3
+        or any(
+            not isinstance(c, (int, float)) or not 0 <= c <= 1
+            for c in colour
+        )
+    ):
+        sys.exit(f"Invalid RGB colour: {value}")
+
+    return tuple(colour)
 
 def guide(form):
     doc = pymupdf.open(form)
@@ -89,7 +111,7 @@ def filled_page(form, number, rows):
             page.rect.height - x,
         )
 
-        page.add_redact_annot(rect, fill=(1, 0.5, 0))
+        page.add_redact_annot(rect, fill=get_colour(r["colour"]))
     if erase:
         page.apply_redactions()
         page = doc.reload_page(page)
