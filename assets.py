@@ -166,14 +166,6 @@ def build(main, form, data):
             f"CSV has data for sheets with no marker: {', '.join(sorted(missing))}"
         )
 
-    end = out.new_page(width=595, height=842)
-    end.insert_textbox(
-        pymupdf.Rect(0, 400, 595, 450),
-        "THIS IS THE END",
-        fontsize=24,
-        align=1,
-    )
-
     total = out.page_count
 
     out.save("final.pdf", garbage=3, deflate=True)
