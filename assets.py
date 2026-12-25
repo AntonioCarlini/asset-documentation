@@ -176,19 +176,6 @@ def build(main, form, data):
 
     total = out.page_count
 
-    for n, page in enumerate(out, 1):
-        label = f"{n}/{total}"
-        w = pymupdf.get_text_length(label, fontname="tiro", fontsize=10)
-        x = (page.rect.width - w) / 2
-        y = page.rect.height - 12
-
-        page.draw_rect(
-            (x - 3, y - 10, x + w + 3, y + 3),
-            color=None,
-            fill=(1, 1, 1),
-        )
-        page.insert_text((x, y), label, fontsize=10, fontname="tiro")
-
     out.save("final.pdf", garbage=3, deflate=True)
     print(f"final.pdf: {total} pages, {len(used)} form pages")
 
