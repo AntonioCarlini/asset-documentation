@@ -81,20 +81,6 @@ def substitute_text(doc, page, row):
 
     # Find the span containing the first character.
     spans = [
-        span
-        for block in page.get_text("dict")["blocks"]
-        for line in block.get("lines", [])
-        for span in line["spans"]
-        if span["text"].startswith(original[0])
-        and pymupdf.Rect(span["bbox"]).intersects(rect)
-    ]
-
-    if not spans:
-        sys.exit(f"Cannot find formatting for {original!r}")
-
-    # span = min(spans, key=lambda s: s["bbox"][0])
-    # Find the span containing the first character.
-    spans = [
         (line, span)
         for block in page.get_text("dict")["blocks"]
         for line in block.get("lines", [])
@@ -106,32 +92,15 @@ def substitute_text(doc, page, row):
     if not spans:
         sys.exit(f"Cannot find formatting for {original!r}")
 
-    line, span = min(spans, key=lambda item: item[1]["bbox"][0])
-    font_name = span["font"]
+    span = min(spans, key=lambda item: item[1]["bbox"][0])[1]
     fontsize = span["size"]
     origin = span["origin"]
-    ##origin = (span["origin"][0], span["origin"][1] - 18)
     colour = span["color"]
     colour = (
         ((colour >> 16) & 255) / 255,
         ((colour >> 8) & 255) / 255,
         (colour & 255) / 255,
     )
-
-    ### Find the embedded font in the source PDF.
-    ##font_xref = None
-    ##for font in page.get_fonts(full=True):
-    ##    basefont = font[3].split("+")[-1]
-    ##    if basefont == font_name:
-    ##        font_xref = font[0]
-    ##        break
-
-    ##if font_xref is None:
-
-    ##_, _, _, font_data = doc.extract_font(font_xref)
-
-    ##if not font_data:
-    ##    sys.exit(f"Cannot extract font {font_name}")
 
     ### Remove the original text.
     page.add_redact_annot(rect, fill=(1, 1, 1))
@@ -175,13 +144,6 @@ def filled_page(form, number, rows):
     doc.bake()                      # flatten the form fields
     page = doc.reload_page(page)
     page.set_rotation(0)
-    print("rect:", page.rect)
-    print("mediabox:", page.mediabox)
-    print("rotation:", page.rotation)
-    print("rect:", page.rect)
-    print("mediabox:", page.mediabox)
-    print("rotation:", page.rotation)
-    print("widgets:", list(page.widgets() or []))
     page = doc[number]
 
     # Substitute existing text.
@@ -217,7 +179,6 @@ def filled_page(form, number, rows):
         box = pymupdf.Rect(x, y, x + width, page.rect.height)
         if page.insert_textbox(box, r["text"], fontsize=size, fontname="helv") < 0:
             sys.exit(f"Text does not fit: {r['text']}")
-    doc.save("filled-test.pdf") # TODO
     return doc
 
 def build(main, form, data):
