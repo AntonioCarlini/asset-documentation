@@ -127,6 +127,7 @@ def filled_page(form, number, rows):
     doc.save("filled-test.pdf") # TODO
     return doc
 
+
 def build(main, form, data):
     with open(data, newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
@@ -146,14 +147,28 @@ def build(main, form, data):
             [r for r in rows if r["sheet"] == sheet],
         )
 
-        for rect in page.search_for(m[0]):
-            page.add_redact_annot(rect)
+        marker_rects = page.search_for(m[0])
+        if len(marker_rects) != 1:
+            sys.exit(
+                f"Expected one marker {m[0]}, found {len(marker_rects)}"
+            )
 
+        page.add_redact_annot(marker_rects[0], fill=(1, 1, 1))
         page.apply_redactions()
-        page.draw_rect(page.rect, color=None, fill=(1, 1, 1))
+
+        scale = 0.70
+        width = page.rect.width * scale
+        height = page.rect.height * scale
+
+        rect = pymupdf.Rect(
+            (page.rect.width - width) / 2,
+            (page.rect.height - height) / 2,
+            (page.rect.width + width) / 2,
+            (page.rect.height + height) / 2,
+        )
 
         page.show_pdf_page(
-            page.rect,
+            rect,
             src,
             int(m[1]) - 1,
             rotate=270,
@@ -170,6 +185,7 @@ def build(main, form, data):
 
     out.save("final.pdf", garbage=3, deflate=True)
     print(f"final.pdf: {total} pages, {len(used)} form pages")
+
 
 
 if __name__ == "__main__":
