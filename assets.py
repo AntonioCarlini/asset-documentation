@@ -66,6 +66,94 @@ def guide(form):
     doc.bake()
     doc.save("guide.pdf")
 
+
+def substitute_text(doc, page, row):
+    original = row["find"]
+    replacement = row["text"]
+
+    rects = page.search_for(original)
+    if not rects:
+        sys.exit(f"Cannot find {original!r}")
+
+    rect = rects[0]
+    for r in rects[1:]:
+        rect |= r
+
+    # Find the span containing the first character.
+    spans = [
+        span
+        for block in page.get_text("dict")["blocks"]
+        for line in block.get("lines", [])
+        for span in line["spans"]
+        if span["text"].startswith(original[0])
+        and pymupdf.Rect(span["bbox"]).intersects(rect)
+    ]
+
+    if not spans:
+        sys.exit(f"Cannot find formatting for {original!r}")
+
+    # span = min(spans, key=lambda s: s["bbox"][0])
+    # Find the span containing the first character.
+    spans = [
+        (line, span)
+        for block in page.get_text("dict")["blocks"]
+        for line in block.get("lines", [])
+        for span in line["spans"]
+        if span["text"].startswith(original[0])
+        and pymupdf.Rect(span["bbox"]).intersects(rect)
+    ]
+
+    if not spans:
+        sys.exit(f"Cannot find formatting for {original!r}")
+
+    line, span = min(spans, key=lambda item: item[1]["bbox"][0])
+    font_name = span["font"]
+    fontsize = span["size"]
+    origin = span["origin"]
+    ##origin = (span["origin"][0], span["origin"][1] - 18)
+    colour = span["color"]
+    colour = (
+        ((colour >> 16) & 255) / 255,
+        ((colour >> 8) & 255) / 255,
+        (colour & 255) / 255,
+    )
+
+    ### Find the embedded font in the source PDF.
+    ##font_xref = None
+    ##for font in page.get_fonts(full=True):
+    ##    basefont = font[3].split("+")[-1]
+    ##    if basefont == font_name:
+    ##        font_xref = font[0]
+    ##        break
+
+    ##if font_xref is None:
+
+    ##_, _, _, font_data = doc.extract_font(font_xref)
+
+    ##if not font_data:
+    ##    sys.exit(f"Cannot extract font {font_name}")
+
+    ### Remove the original text.
+    page.add_redact_annot(rect, fill=(1, 1, 1))
+    page.apply_redactions()
+    page = doc.reload_page(page)
+
+    ### Register the extracted font for insertion.
+    ##page.insert_font(fontname="subfont", fontbuffer=font_data)
+
+    # Insert the replacement at the original baseline.
+    page.insert_text(
+        origin,
+        replacement,
+        fontname="hebo",
+        fontsize=fontsize,
+        color=colour,
+        rotate=90,
+    )
+
+    return page
+
+
 def filled_page(form, number, rows):
     doc = pymupdf.open(form)
     page = doc[number]
@@ -96,6 +184,11 @@ def filled_page(form, number, rows):
     print("widgets:", list(page.widgets() or []))
     page = doc[number]
 
+    # Substitute existing text.
+    for r in rows:
+        if r.get("action") == "SUBSTITUTE":
+            page = substitute_text(doc, page, r)
+
     erase = [r for r in rows if not r.get("field") and r["text"] == "ERASE"]
     for r in erase:
         x = float(r["x"]) * MM
@@ -116,7 +209,7 @@ def filled_page(form, number, rows):
         page.apply_redactions()
         page = doc.reload_page(page)
     for r in rows:
-        if r.get("field") or r in erase:
+        if r.get("field") or r in erase or r.get("action") == "SUBSTITUTE":
             continue
         x, y = float(r["x"]) * MM, float(r["y"]) * MM
         width = float(r.get("width") or 60) * MM
@@ -126,7 +219,6 @@ def filled_page(form, number, rows):
             sys.exit(f"Text does not fit: {r['text']}")
     doc.save("filled-test.pdf") # TODO
     return doc
-
 
 def build(main, form, data):
     with open(data, newline="", encoding="utf-8-sig") as f:
