@@ -21,16 +21,16 @@ Use x, y, width and size to insert ordinary text.
 Use ERASE with x, y, width and height to redact an area.
 """
 
-
+import argparse
 import ast
 import csv
 import re
 import sys
 
-import argparse
 import pymupdf
 
 MM = 72 / 25.4
+
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -69,6 +69,7 @@ def parse_args():
             )
 
     return parser.parse_args()
+
 
 def get_colour(value):
     if not value.strip():
@@ -284,6 +285,7 @@ def build(source, template, data_file, output):
 
     out.save(output, garbage=3, deflate=True)
     print(f"{output}: {total} pages, {len(used)} form pages")
+
 
 def main():
     args = parse_args()
