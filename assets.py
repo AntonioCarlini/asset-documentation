@@ -21,15 +21,54 @@ Use x, y, width and size to insert ordinary text.
 Use ERASE with x, y, width and height to redact an area.
 """
 
+
 import ast
 import csv
 import re
 import sys
 
+import argparse
 import pymupdf
 
 MM = 72 / 25.4
 
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Generate and assemble asset documentation PDFs."
+    )
+
+    subparsers = parser.add_subparsers(
+        dest="action",
+        required=True,
+    )
+
+    # Common arguments.
+    for action in ("guide", "build"):
+        subparser = subparsers.add_parser(action)
+        subparser.add_argument(
+            "--source",
+            required=True,
+            help="Input PDF document.",
+        )
+        subparser.add_argument(
+            "--output",
+            required=True,
+            help="Output PDF document.",
+        )
+
+        if action == "build":
+            subparser.add_argument(
+                "--template",
+                required=True,
+                help="PDF containing the pages to extract and edit.",
+            )
+            subparser.add_argument(
+                "--data-file",
+                required=True,
+                help="CSV file containing page and field data.",
+            )
+
+    return parser.parse_args()
 
 def get_colour(value):
     if not value.strip():
@@ -50,8 +89,8 @@ def get_colour(value):
     return tuple(colour)
 
 
-def guide(form):
-    doc = pymupdf.open(form)
+def guide(source, output):
+    doc = pymupdf.open(source)
     for page in doc:
         page.remove_rotation()
         names = [(w.rect, w.field_name) for w in page.widgets()]
@@ -72,7 +111,7 @@ def guide(form):
             page.insert_text((r.x0 + 1, r.y0 + 5), n, fontsize=5, color=(1, 0, 0))
         print(f"page {page.number + 1}: {len(names)} fillable fields")
     doc.bake()
-    doc.save("guide.pdf")
+    doc.save(output)
 
 
 def substitute_text(doc, page, row):
@@ -190,11 +229,11 @@ def filled_page(form, number, rows):
     return doc
 
 
-def build(main, form, data):
-    with open(data, newline="", encoding="utf-8-sig") as f:
+def build(source, template, data_file, output):
+    with open(data_file, newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
 
-    out = pymupdf.open(main)
+    out = pymupdf.open(source)
     used = set()
 
     for page in out:
@@ -204,7 +243,7 @@ def build(main, form, data):
 
         sheet = m[1] + m[2]
         src = filled_page(
-            form,
+            template,
             int(m[1]) - 1,
             [r for r in rows if r["sheet"] == sheet],
         )
@@ -243,15 +282,17 @@ def build(main, form, data):
 
     total = out.page_count
 
-    out.save("final.pdf", garbage=3, deflate=True)
-    print(f"final.pdf: {total} pages, {len(used)} form pages")
+    out.save(output, garbage=3, deflate=True)
+    print(f"{output}: {total} pages, {len(used)} form pages")
+
+def main():
+    args = parse_args()
+
+    if args.action == "guide":
+        guide(args.source, args.output)
+    elif args.action == "build":
+        build(args.source, args.template, args.data_file, args.output)
 
 
 if __name__ == "__main__":
-    a = sys.argv[1:]
-    if len(a) == 2 and a[0] == "guide":
-        guide(a[1])
-    elif len(a) == 4 and a[0] == "build":
-        build(*a[1:])
-    else:
-        sys.exit(__doc__)
+    main()
